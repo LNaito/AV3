@@ -1,0 +1,113 @@
+datasource db {
+  provider = "mysql"
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// Enums
+
+enum TipoAeronave {
+  COMERCIAL
+  MILITAR
+}
+
+enum TipoPeca {
+  NACIONAL
+  IMPORTADA
+}
+
+enum StatusPeca {
+  EM_PRODUCAO
+  EM_TRANSPORTE
+  PRONTA
+}
+
+enum TipoTeste {
+  ELETRICO
+  HIDRAULICO
+  AERODINAMICO
+}
+
+enum ResultadoTeste {
+  APROVADO
+  REPROVADO
+}
+
+enum StatusEtapa {
+  PENDENTE
+  ANDAMENTO
+}
+
+enum NivelPermissao {
+  ADMINISTRADOR
+  ENGENHEIRO
+  OPERADOR
+}
+
+// Tabelas
+
+model Aeronave {
+  id           String          @id @default(uuid()) @db.VarChar(36)
+  codigo       String          @unique @db.VarChar(50)
+  modelo       String          @db.VarChar(100)
+  tipo         TipoAeronave
+  capacidade   Int
+  alcance      Float
+  etapas           Etapa[]
+  relatorios       Relatorio[]
+  @@map("aeronaves")
+}
+
+model Peca {
+  id               String          @id @default(uuid()) @db.VarChar(36)
+  nome             String          @db.VarChar(80)
+  tipo             TipoPeca
+  status           StatusPeca
+  fornecedor       String?         @db.VarChar(100)
+  @@map("pecas")
+}
+
+model Etapa {
+  id               String          @id @default(uuid()) @db.VarChar(36)
+  nome             String          @db.VarChar(100)
+  prazo            DateTime        @db.Date
+  status           StatusEtapa     @default(PENDENTE)
+  aeronave         Aeronave        @relation(fields: [aeronaveId], references: [id])
+  aeronaveId       String          @db.VarChar(36)
+  funcionarios     Funcionario[]   @relation("EtapaFuncionarios")
+  @@index([aeronaveId])
+  @@map("etapas")
+}
+
+model Teste {
+  id               String          @id @default(uuid()) @db.VarChar(36)
+  nome             String          @db.VarChar(100)
+  descricao        String          @db.VarChar(500)
+  tipo             TipoTeste
+  @@map("testes")
+}
+
+model Relatorio {
+  id           String        @id @default(uuid()) @db.VarChar(36)
+  data         DateTime      @default(now())
+  caminhoTxt   String?       @db.VarChar(500)
+  aeronave     Aeronave      @relation(fields: [aeronaveId], references: [id])
+  aeronaveId   String        @db.VarChar(36)
+
+  @@map("relatorios")
+}
+
+model Funcionario {
+  id                String         @id @default(uuid()) @db.VarChar(36)
+  nome              String         @db.VarChar(80)
+  telefone          String         @db.VarChar(20)
+  endereco          String?        @db.VarChar(200)
+  usuario           String         @unique @db.VarChar(50) 
+  senhaHash         String         @db.VarChar(255)
+  nivelPermissao    NivelPermissao
+  etapas            Etapa[]        @relation("EtapaFuncionarios")
+  @@map("funcionarios")
+}
+
