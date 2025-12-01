@@ -1,144 +1,135 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import "../styles/CardSection.css";
-import { TipoAeronave } from "../types/enum";
-import { TipoPeca } from "../types/enum";
-import { StatusPeca } from "../types/enum";
+import { crudService } from "../../services/crudService"; 
+import axios from "axios";
 
-// ===== Tipos base =====
-interface Etapa {
-  nome: string;
-  prazo: string;
-  status: string;
+export enum TipoAeronave { COMERCIAL = "COMERCIAL", MILITAR = "MILITAR" }
+export enum TipoPeca { NACIONAL = "NACIONAL", IMPORTADA = "IMPORTADA" }
+export enum StatusPeca { EM_PRODUCAO = "EM_PRODUCAO", EM_TRANSPORTE = "EM_TRANSPORTE", PRONTA = "PRONTA" }
+export enum StatusEtapa { PENDENTE = "PENDENTE", ANDAMENTO = "ANDAMENTO" }
+
+interface AeronaveBase { id: string; modelo: string; tipo: TipoAeronave; }
+
+interface RelatorioData {
+  id: string; 
+  data: string;
+  caminhoTxt: string | null; 
+  aeronaveId: string;
+  aeronave: AeronaveBase; 
 }
 
-interface Peca {
-  nomePeca: string;
-  tipoP: TipoPeca;
-  fornecedor: string;
-  status: StatusPeca;
+interface RelatorioForm {
+  aeronaveId: string;
+  nomeCliente?: string; 
+  dataEntrega?: string; 
 }
 
-interface Aeronave {
-  id: number;
-  modelo: string;
-  tipoA: TipoAeronave;
-  capacidade: number;
-  alcance: number;
-  etapas: Etapa[];
-  pecas: Peca[];
-}
-
-// ===== Relatório =====
-interface Relatorio {
-  id: number;
-  aeronave: Aeronave;
-  nomeCliente: string;
-  dataEntrega: string;
-  conteudo: string;
-}
 
 const CardRelatorio: React.FC = () => {
-  const [relatorios, setRelatorios] = useState<Relatorio[]>([]);
-  const [aeronaves, setAeronaves] = useState<Aeronave[]>([]);
-  const [novoRelatorio, setNovoRelatorio] = useState({
+  const [relatorios, setRelatorios] = useState<RelatorioData[]>([]);
+  const [aeronaves, setAeronaves] = useState<AeronaveBase[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [erro, setErro] = useState<string | null>(null);
+  
+  const [formAberto, setFormAberto] = useState(false);
+  const [novoRelatorio, setNovoRelatorio] = useState<RelatorioForm>({
     aeronaveId: "",
     nomeCliente: "",
     dataEntrega: "",
   });
-  const [formAberto, setFormAberto] = useState(false);
 
-  // ====== CARREGA AERONAVES ======
-  useEffect(() => {
-    const storedAeronaves = localStorage.getItem("aeronaves");
-    if (storedAeronaves) setAeronaves(JSON.parse(storedAeronaves));
+  // --- Funções de API ---
+
+  // 1. Busca Aeronaves (para o Select)
+  const fetchAeronaves = useCallback(async () => {
+    try {
+      const response = await crudService.aeronaves.getAll();
+      setAeronaves(response.data as AeronaveBase[]);
+    } catch (error) {
+      console.error("Erro ao carregar aeronaves:", error);
+    }
   }, []);
 
-  // ====== SALVA RELATÓRIOS ======
-  useEffect(() => {
-    localStorage.setItem("relatorios", JSON.stringify(relatorios));
-  }, [relatorios]);
-
-  useEffect(() => {
-    const storedRel = localStorage.getItem("relatorios");
-    if (storedRel) setRelatorios(JSON.parse(storedRel));
+  // 2. Busca Relatórios Existentes
+  const fetchRelatorios = useCallback(async () => {
+    setLoading(true);
+    setErro(null);
+    try {
+      const response = await crudService.relatorios.getAll();
+      setRelatorios(response.data as RelatorioData[]);
+    } catch (error) {
+      console.error("Erro ao buscar relatórios:", error);
+      setErro("Não foi possível carregar os relatórios.");
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  // ====== GERA CONTEÚDO DO RELATÓRIO ======
-  const gerarRelatorioTexto = (aeronave: Aeronave, nomeCliente: string, dataEntrega: string) => {
-    let texto = `=== Informações da Aeronave ${aeronave.modelo} ===\n`;
-    texto += `Tipo: ${aeronave.tipoA}\n`;
-    texto += `Capacidade: ${aeronave.capacidade} passageiros\n`;
-    texto += `Alcance: ${aeronave.alcance} km\n\n`;
+  useEffect(() => {
+    fetchAeronaves();
+    fetchRelatorios();
+  }, [fetchAeronaves, fetchRelatorios]);
 
-    texto += `== Sobre a Entrega ==\n`;
-    texto += `Cliente: ${nomeCliente}\n`;
-    texto += `Data de Entrega: ${new Date(dataEntrega).toLocaleDateString()}\n\n`;
+  // --- Funções de Formulário ---
 
-    texto += `== Peças utilizadas ==\n`;
-    if (aeronave.pecas.length > 0) {
-      aeronave.pecas.forEach((p, i) => {
-        texto += `${i + 1}. ${p.nomePeca} (${p.tipoP}) - ${p.fornecedor} [${p.status}]\n`;
-      });
-    } else {
-      texto += "Nenhuma peça associada.\n";
-    }
-
-    texto += `\n== Etapas ==\n`;
-    if (aeronave.etapas.length > 0) {
-      aeronave.etapas.forEach((e, i) => {
-        texto += `${i + 1}. ${e.nome} - Prazo: ${e.prazo} (${e.status})\n`;
-      });
-    } else {
-      texto += "Nenhuma etapa associada.\n";
-    }
-
-    return texto;
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+    const { name, value } = e.target;
+    setNovoRelatorio(prev => ({ ...prev, [name]: value }));
   };
 
-  // ====== CRIAR RELATÓRIO ======
-  const criarRelatorio = () => {
+  // 3. Criação do Relatório (Delegada ao Backend)
+  const criarRelatorio = async () => {
     if (!novoRelatorio.aeronaveId || !novoRelatorio.nomeCliente || !novoRelatorio.dataEntrega) {
       alert("Preencha todos os campos!");
       return;
     }
 
-    const aeronaveSelecionada = aeronaves.find((a) => a.id === Number(novoRelatorio.aeronaveId));
-    if (!aeronaveSelecionada) {
-      alert("Aeronave inválida!");
-      return;
+    try {
+      // O backend usará esses dados para buscar as peças/etapas e gerar o TXT
+      await crudService.relatorios.create(novoRelatorio);
+      alert("Relatório gerado e salvo com sucesso!");
+      
+      // Recarrega a lista
+      fetchRelatorios();
+      setNovoRelatorio({ aeronaveId: "", nomeCliente: "", dataEntrega: "" });
+      setFormAberto(false);
+    } catch (error) {
+      const message = axios.isAxiosError(error) && error.response?.data?.error 
+                      ? error.response.data.error 
+                      : "Erro ao gerar relatório. Verifique o console.";
+      alert(message);
+      console.error("Erro ao gerar relatório:", error);
     }
-
-    const conteudo = gerarRelatorioTexto(
-      aeronaveSelecionada,
-      novoRelatorio.nomeCliente,
-      novoRelatorio.dataEntrega
-    );
-
-    const novo = {
-      id: Date.now(),
-      aeronave: aeronaveSelecionada,
-      nomeCliente: novoRelatorio.nomeCliente,
-      dataEntrega: novoRelatorio.dataEntrega,
-      conteudo,
-    };
-
-    setRelatorios([...relatorios, novo]);
-    setNovoRelatorio({ aeronaveId: "", nomeCliente: "", dataEntrega: "" });
-    setFormAberto(false);
   };
 
-  // ====== BAIXAR RELATÓRIO ======
-  const baixarRelatorio = (relatorio: Relatorio) => {
-    const blob = new Blob([relatorio.conteudo], { type: "text/plain;charset=utf-8" });
+  // 4. Baixar Relatório (Conteúdo já vem do DB)
+  const baixarRelatorio = (relatorio: RelatorioData) => {
+    if (!relatorio.caminhoTxt) {
+        alert("Conteúdo do relatório não encontrado.");
+        return;
+    }
+    const blob = new Blob([relatorio.caminhoTxt], { type: "text/plain;charset=utf-8" });
+    const nomeAeronave = relatorio.aeronave ? relatorio.aeronave.modelo : 'aeronave';
+    const dataFormatada = new Date(relatorio.data).toLocaleDateString('pt-BR').replace(/\//g, '-');
+    
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
-    link.download = `relatorio_${relatorio.aeronave.modelo}_${relatorio.id}.txt`;
+    link.download = `relatorio_${nomeAeronave}_${dataFormatada}.txt`;
     link.click();
+    URL.revokeObjectURL(link.href);
   };
 
-  // ====== EXCLUIR RELATÓRIO ======
-  const excluirRelatorio = (id: number) => {
-    setRelatorios(relatorios.filter((r) => r.id !== id));
+  // 5. Excluir Relatório
+  const excluirRelatorio = async (id: string, nomeAeronave: string) => {
+    if (!window.confirm(`Deseja realmente excluir o relatório da aeronave ${nomeAeronave}?`)) return;
+    try {
+        await crudService.relatorios.delete(id);
+        alert("Relatório excluído!");
+        fetchRelatorios();
+    } catch (error) {
+        alert("Erro ao excluir relatório.");
+        console.error("Erro ao excluir:", error);
+    }
   };
 
   // ====== RENDER ======
@@ -147,57 +138,66 @@ const CardRelatorio: React.FC = () => {
       <div className="card-header">
         <h2>Relatórios de Aeronaves</h2>
         <button className="botao-criar" onClick={() => setFormAberto(!formAberto)}>
-          + Criar
+          {formAberto ? "Cancelar" : "+ Criar"}
         </button>
       </div>
 
       {formAberto && (
         <div className="etapa-form">
           <select
+            name="aeronaveId"
             value={novoRelatorio.aeronaveId}
-            onChange={(e) => setNovoRelatorio({ ...novoRelatorio, aeronaveId: e.target.value })}
+            onChange={handleChange}
           >
             <option value="">Selecione uma aeronave</option>
             {aeronaves.map((a) => (
               <option key={a.id} value={a.id}>
-                {a.modelo} ({a.tipoA})
+                {a.modelo} ({a.tipo.toLowerCase()})
               </option>
             ))}
           </select>
 
           <input
             type="text"
-            placeholder="Nome do cliente"
+            name="nomeCliente"
+            placeholder="Nome do cliente (usado no TXT)"
             value={novoRelatorio.nomeCliente}
-            onChange={(e) => setNovoRelatorio({ ...novoRelatorio, nomeCliente: e.target.value })}
+            onChange={handleChange}
           />
 
           <input
             type="date"
+            name="dataEntrega"
             value={novoRelatorio.dataEntrega}
-            onChange={(e) => setNovoRelatorio({ ...novoRelatorio, dataEntrega: e.target.value })}
+            onChange={handleChange}
           />
 
           <button className="botao-criar" onClick={criarRelatorio}>
-            Gerar Relatório
+            Gerar e Salvar Relatório
           </button>
         </div>
       )}
 
       <div className="card-container">
-        {relatorios.length === 0 ? (
+        {loading && <p>Carregando relatórios...</p>}
+        {erro && <p className="error-message">Erro: {erro}</p>}
+
+        {!loading && !erro && relatorios.length === 0 ? (
           <p className="sem-etapas">Nenhum relatório criado.</p>
         ) : (
           relatorios.map((r) => (
             <div key={r.id} className="etapa-card">
               <h3>{r.aeronave.modelo}</h3>
-              <p><b>Cliente:</b> {r.nomeCliente}</p>
-              <p><b>Entrega:</b> {new Date(r.dataEntrega).toLocaleDateString()}</p>
-              <pre style={{ whiteSpace: "pre-wrap", marginTop: "1rem" }}>{r.conteudo}</pre>
+              <p><b>ID:</b> {r.id}</p>
+              <p><b>Data de Geração:</b> {new Date(r.data).toLocaleDateString('pt-BR')}</p>
+              {/* Exibe apenas uma prévia ou mensagem */}
+              <p style={{ marginTop: "10px", fontStyle: "italic", fontSize: "0.9em" }}>
+                  Conteúdo TXT salvo (Tamanho: {r.caminhoTxt ? r.caminhoTxt.length : 0} bytes)
+              </p>
 
               <div className="botoes-card">
-                <button onClick={() => baixarRelatorio(r)}>Baixar TXT</button>
-                <button onClick={() => excluirRelatorio(r.id)}>Excluir</button>
+                <button onClick={() => baixarRelatorio(r)} disabled={!r.caminhoTxt}>Baixar TXT</button>
+                <button onClick={() => excluirRelatorio(r.id, r.aeronave.modelo)}>Excluir</button>
               </div>
             </div>
           ))

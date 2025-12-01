@@ -49,25 +49,30 @@ enum NivelPermissao {
 // Tabelas
 
 model Aeronave {
-  id           String          @id @default(uuid()) @db.VarChar(36)
-  codigo       String          @unique @db.VarChar(50)
-  modelo       String          @db.VarChar(100)
-  tipo         TipoAeronave
-  capacidade   Int
-  alcance      Float
-  etapas           Etapa[]
-  relatorios       Relatorio[]
+  id         String        @id @default(uuid()) @db.VarChar(36)
+  codigo     String        @unique @db.VarChar(50)
+  modelo     String        @db.VarChar(100)
+  tipo       TipoAeronave
+  capacidade Int
+  alcance    Float
+  etapas      Etapa[]
+  relatorios  Relatorio[]
+  pecas       Peca[]
+  testes      Teste[]
   @@map("aeronaves")
 }
 
 model Peca {
-  id               String          @id @default(uuid()) @db.VarChar(36)
-  nome             String          @db.VarChar(80)
-  tipo             TipoPeca
-  status           StatusPeca
-  fornecedor       String?         @db.VarChar(100)
+  id         String      @id @default(uuid()) @db.VarChar(36)
+  nome       String      @db.VarChar(80)
+  tipo       TipoPeca
+  status     StatusPeca
+  fornecedor String?     @db.VarChar(100)
+  aeronave     Aeronave?   @relation(fields: [aeronaveId], references: [id])
+  aeronaveId   String?     @db.VarChar(36)
   @@map("pecas")
 }
+
 
 model Etapa {
   id               String          @id @default(uuid()) @db.VarChar(36)
@@ -82,10 +87,12 @@ model Etapa {
 }
 
 model Teste {
-  id               String          @id @default(uuid()) @db.VarChar(36)
-  nome             String          @db.VarChar(100)
-  descricao        String          @db.VarChar(500)
-  tipo             TipoTeste
+  id         String      @id @default(uuid()) @db.VarChar(36)
+  nome       String      @db.VarChar(100)
+  descricao  String      @db.VarChar(500)
+  tipo       TipoTeste
+  aeronave     Aeronave?   @relation(fields: [aeronaveId], references: [id])
+  aeronaveId   String?     @db.VarChar(36)
   @@map("testes")
 }
 

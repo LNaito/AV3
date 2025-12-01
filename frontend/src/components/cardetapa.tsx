@@ -1,112 +1,209 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import "../styles/CardSection.css";
+import { crudService } from "../../services/crudService"; 
+import axios from 'axios';
 
 export enum StatusEtapa {
-  PENDENTE = "Pendente",
-  ANDAMENTO = "Andamento",
+  PENDENTE = "PENDENTE",
+  ANDAMENTO = "ANDAMENTO",
 }
 
 interface EtapaData {
-  id: number;
+  id: string; 
   nome: string;
-  prazo: string;
+  prazo: string; 
   status: StatusEtapa;
+  aeronaveId: string; 
 }
 
 const CardEtapa: React.FC = () => {
-  const [etapas, setEtapas] = useState<EtapaData[]>(() => {
-    const saved = localStorage.getItem("etapas");
-    return saved ? JSON.parse(saved) : [];
-  });
+  const [aeronaveSelecionadaId, setAeronaveSelecionadaId] = useState<string>("aeronave-uuid-exemplo"); 
+  
+  const [etapas, setEtapas] = useState<EtapaData[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [erro, setErro] = useState<string | null>(null);
 
-  const [novaEtapa, setNovaEtapa] = useState({
-    id: 0,
+  const [novaEtapa, setNovaEtapa] = useState<Omit<EtapaData, 'id'>>({
     nome: "",
     prazo: "",
     status: StatusEtapa.PENDENTE,
+    aeronaveId: aeronaveSelecionadaId, 
   });
+  
   const [formAberto, setFormAberto] = useState(false);
-  const [editando, setEditando] = useState<number | null>(null);
+  const [etapaSendoEditada, setEtapaSendoEditada] = useState<EtapaData | null>(null);
+  const fetchEtapas = useCallback(async () => {
+    setLoading(true);
+    setErro(null);
+    try {
+      const response = await crudService.etapas.getAll(); 
+      const etapasFiltradas = response.data.filter((e: EtapaData) => e.aeronaveId === aeronaveSelecionadaId);
+
+      setEtapas(response.data); 
+    } catch (error) {
+      console.error("Erro ao buscar etapas:", error);
+      setErro("Não foi possível carregar as etapas. Verifique a conexão com o servidor.");
+    } finally {
+      setLoading(false);
+    }
+  }, [aeronaveSelecionadaId]); 
 
   useEffect(() => {
-    localStorage.setItem("etapas", JSON.stringify(etapas));
-  }, [etapas]);
+    fetchEtapas();
+  }, [fetchEtapas]);
 
-  const salvarEtapa = () => {
-    if (!novaEtapa.nome || !novaEtapa.prazo) {
-      alert("Preencha todos os campos!");
-      return;
-    }
+  // --- Funções de Formulário ---
 
-    if (editando !== null) {
-      setEtapas(etapas.map((e, i) => (i === editando ? novaEtapa : e)));
-      setEditando(null);
-    } else {
-      setEtapas([...etapas, { ...novaEtapa, id: Date.now() }]);
-    }
-
-    setNovaEtapa({ id: 0, nome: "", prazo: "", status: StatusEtapa.PENDENTE });
+  const resetForm = () => {
+    setNovaEtapa({
+      nome: "",
+      prazo: "",
+      status: StatusEtapa.PENDENTE,
+      aeronaveId: aeronaveSelecionadaId, 
+    });
+    setEtapaSendoEditada(null);
     setFormAberto(false);
   };
 
-  const editarEtapa = (index: number) => {
-    setNovaEtapa(etapas[index]);
-    setEditando(index);
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+    const { name, value } = e.target;
+    
+    const newValue = name === 'status' ? value as StatusEtapa : value;
+
+    if (etapaSendoEditada) {
+      setEtapaSendoEditada(prev => prev ? { ...prev, [name]: newValue } : null);
+    } else {
+      setNovaEtapa(prev => ({ ...prev, [name]: newValue }));
+    }
+  };
+
+  const salvarEtapa = async () => {
+    const dadosParaEnvio = etapaSendoEditada ? etapaSendoEditada : novaEtapa;
+    
+    if (!dadosParaEnvio.nome || !dadosParaEnvio.prazo || !dadosParaEnvio.aeronaveId) {
+      alert("Preencha todos os campos obrigatórios e selecione a Aeronave!");
+      return;
+    }
+
+    try {
+      if (etapaSendoEditada) {
+        // Lógica de Edição (PUT)
+        await crudService.etapas.update(etapaSendoEditada.id, dadosParaEnvio);
+        alert(`Etapa ${etapaSendoEditada.nome} atualizada!`);
+      } else {
+        // Lógica de Criação (POST)
+        await crudService.etapas.create(dadosParaEnvio);
+        alert(`Etapa ${dadosParaEnvio.nome} criada!`);
+      }
+      fetchEtapas();
+      resetForm();
+    } catch (error) {
+      const message = axios.isAxiosError(error) && error.response?.data?.error 
+                      ? error.response.data.error 
+                      : "Erro ao salvar etapa. Verifique o console.";
+      alert(message);
+      console.error("Erro ao salvar/atualizar etapa:", error);
+    }
+  };
+
+  const editarEtapa = (etapa: EtapaData) => {
+    setEtapaSendoEditada(etapa);
+    setNovaEtapa(etapa); 
     setFormAberto(true);
   };
 
-  const excluirEtapa = (index: number) => {
-    setEtapas(etapas.filter((_, i) => i !== index));
+  const excluirEtapa = async (id: string, nome: string) => {
+    if (window.confirm(`Tem certeza que deseja excluir a etapa "${nome}"?`)) {
+      try {
+        await crudService.etapas.delete(id);
+        alert(`Etapa ${nome} excluída!`);
+        fetchEtapas();
+      } catch (error) {
+        alert("Erro ao excluir etapa.");
+        console.error("Erro ao excluir:", error);
+      }
+    }
   };
+
+  const dadosForm = etapaSendoEditada || novaEtapa;
 
   return (
     <section className="card-section">
       <div className="card-header">
         <h2>Gerenciar Etapas</h2>
-        <button className="botao-criar" onClick={() => setFormAberto(!formAberto)}>
-          + Criar
+        <button className="botao-criar" onClick={() => {
+          setFormAberto(!formAberto);
+          if (formAberto) resetForm(); 
+        }}>
+          {formAberto ? "Cancelar" : "+ Criar"}
         </button>
       </div>
 
       {formAberto && (
         <div className="etapa-form">
+          
+          {/* Campo Nome */}
           <input
             type="text"
-            placeholder="Nome"
-            value={novaEtapa.nome}
-            onChange={(e) => setNovaEtapa({ ...novaEtapa, nome: e.target.value })}
+            name="nome"
+            placeholder="Nome da Etapa"
+            value={dadosForm.nome}
+            onChange={handleChange}
           />
+          
+          {/* Campo Prazo (Usando input type="date" é melhor) */}
           <input
-            type="text"
+            type="date" 
+            name="prazo"
             placeholder="Prazo"
-            value={novaEtapa.prazo}
-            onChange={(e) => setNovaEtapa({ ...novaEtapa, prazo: e.target.value })}
+            value={dadosForm.prazo} 
+            onChange={handleChange}
           />
+          
+          {/* Campo Status */}
           <select
-            value={novaEtapa.status}
-            onChange={(e) => setNovaEtapa({ ...novaEtapa, status: e.target.value as StatusEtapa })}
+            name="status"
+            value={dadosForm.status}
+            onChange={handleChange}
           >
             <option value={StatusEtapa.PENDENTE}>Pendente</option>
-            <option value={StatusEtapa.ANDAMENTO}>Em andamento</option>
+            <option value={StatusEtapa.ANDAMENTO}>Em Andamento</option>
           </select>
+          
+          {/* Campo Aeronave ID (Pode ser um select em vez de input em produção) */}
+           <input
+            type="text"
+            name="aeronaveId"
+            placeholder="ID da Aeronave (Exemplo)"
+            value={dadosForm.aeronaveId}
+            onChange={handleChange}
+            readOnly={!!etapaSendoEditada}
+            style={{ backgroundColor: '#eee' }}
+          />
+
           <button className="botao-criar" onClick={salvarEtapa}>
-            Salvar
+            {etapaSendoEditada ? 'Atualizar' : 'Salvar'}
           </button>
         </div>
       )}
 
       <div className="card-container">
-        {etapas.length === 0 ? (
+        {loading && <p>Carregando etapas...</p>}
+        {erro && <p className="error-message">Erro: {erro}</p>}
+
+        {!loading && !erro && etapas.length === 0 ? (
           <p className="sem-etapas">Nenhuma etapa cadastrada.</p>
         ) : (
-          etapas.map((etapa, index) => (
+          etapas.map((etapa) => (
             <div key={etapa.id} className="etapa-card">
               <h3>{etapa.nome}</h3>
               <p>Prazo: {etapa.prazo}</p>
-              <p>Status: {etapa.status}</p>
+              {/* Exibe o status de forma mais amigável */}
+              <p>Status: {etapa.status === StatusEtapa.PENDENTE ? 'Pendente' : 'Em Andamento'}</p>
+              <p>Aeronave ID: {etapa.aeronaveId}</p>
               <div className="botoes-card">
-                <button onClick={() => editarEtapa(index)}>Editar</button>
-                <button onClick={() => excluirEtapa(index)}>Excluir</button>
+                <button onClick={() => editarEtapa(etapa)}>Editar</button>
+                <button onClick={() => excluirEtapa(etapa.id, etapa.nome)}>Excluir</button>
               </div>
             </div>
           ))

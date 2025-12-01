@@ -90,38 +90,46 @@ router.post('/', authenticate, authorize('ADMINISTRADOR'), async (req: AuthReque
 });
 
 router.put('/:id', authenticate, authorize('ADMINISTRADOR'), async (req: AuthRequest, res) => {
-  try {
-    const { nome, telefone, endereco, usuario, senha, nivelPermissao } = req.body;
+  try {
+    const { nome, telefone, endereco, usuario, senha, nivelPermissao } = req.body;
+    if (!senha) {
+        return res.status(400).json({ error: 'Senha é obrigatória para atualização.' });
+    }
 
-    const updateData: any = {};
+    const updateData: any = {};
     if (nome) updateData.nome = nome;
     if (telefone !== undefined) updateData.telefone = telefone || null;
     if (endereco !== undefined) updateData.endereco = endereco || null;
+    
     if (usuario) updateData.usuario = usuario;
-    if (senha) updateData.senhaHash = await bcrypt.hash(senha, 10);
+    updateData.senhaHash = await bcrypt.hash(senha, 10); 
+    
     if (nivelPermissao) updateData.nivelPermissao = nivelPermissao;
 
-    const funcionario = await prisma.funcionario.update({
+    const funcionario = await prisma.funcionario.update({
       where: { id: req.params.id },
       data: updateData,
       select: {
-        id: true,
+         id: true,
         nome: true,
         telefone: true,
         endereco: true,
         usuario: true,
         nivelPermissao: true,
-      },
-    });
+      },
+    });
 
-    res.json(funcionario);
+   res.json(funcionario);
   } catch (error: any) {
-    if (error.code === 'P2025') {
+   if (error.code === 'P2025') {
       return res.status(404).json({ error: 'Funcionário não encontrado' });
+   }
+    if (error.code === 'P2002') { 
+        return res.status(400).json({ error: 'Usuário já existe' });
     }
     console.error('Erro ao atualizar funcionário:', error);
     res.status(500).json({ error: 'Erro ao atualizar funcionário' });
-  }
+   }
 });
 
 router.delete('/:id', authenticate, authorize('ADMINISTRADOR'), async (req: AuthRequest, res) => {
